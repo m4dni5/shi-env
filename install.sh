@@ -6,7 +6,7 @@
 # existing config differs from what would be installed. Configs are only
 # overwritten when the source has changed.
 #
-# WARNING: This script will overwrite configs for sway, kitty, waybar, vim,
+# WARNING: This script will overwrite configs for sway, kitty, waybar, dunst, rofi, vim,
 # and tmux (backups are created automatically for all of them). It appends
 # to ~/.bashrc idempotently (only if the SHI block is not already present).
 #
@@ -75,13 +75,20 @@ declare -A PKG_BIN=(
   [wl-clipboard]=wl-copy
   [vim-gtk3]=vim
   [xdg-desktop-portal-wlr]=/usr/libexec/xdg-desktop-portal-wlr
+  [pulseaudio-utils]=pactl
+  [dbus]=dbus-update-activation-environment
 )
-REQUIRED_PKGS=(sway swaybg waybar grim slurp wl-clipboard ydotool rofi kitty vim-gtk3 chromium jq xdg-desktop-portal-wlr swaylock swayidle)
+REQUIRED_PKGS=(sway swaybg waybar grim slurp wl-clipboard ydotool rofi kitty vim-gtk3 chromium jq xdg-desktop-portal-wlr swaylock swayidle dunst pulseaudio-utils dbus)
 MISSING=()
 for pkg in "${REQUIRED_PKGS[@]}"; do
   bin="${PKG_BIN[$pkg]:-$pkg}"
   command -v "$bin" &>/dev/null || MISSING+=("$pkg")
 done
+# polkit agent binary lives in libexec (not PATH); check explicitly so a
+# fresh install gets GUI elevation prompts (sway does not read /etc/xdg/autostart)
+if ! compgen -G "/usr/lib/*/libexec/polkit-kde-authentication-agent-1" >/dev/null; then
+  MISSING+=(polkit-kde-agent-1)
+fi
 if [ ${#MISSING[@]} -gt 0 ]; then
   warn "Missing packages: ${MISSING[*]}"
   warn "Install with: sudo apt-get install -y ${MISSING[*]}"
@@ -121,9 +128,17 @@ mkdir -p "$HOME/.config/waybar"
 install_if_changed "$SCRIPT_DIR/configs/waybar/config.jsonc" "$HOME/.config/waybar/config.jsonc"
 install_if_changed "$SCRIPT_DIR/configs/waybar/style.css" "$HOME/.config/waybar/style.css"
 
+# --- rofi: launcher theme ---
+mkdir -p "$HOME/.config/rofi"
+install_if_changed "$SCRIPT_DIR/configs/rofi/config.rasi" "$HOME/.config/rofi/config.rasi"
+
 # --- swaylock: standalone config ---
 mkdir -p "$HOME/.config/swaylock"
 install_if_changed "$SCRIPT_DIR/configs/swaylock/config" "$HOME/.config/swaylock/config"
+
+# --- dunst: notification daemon + Shi palette ---
+mkdir -p "$HOME/.config/dunst"
+install_if_changed "$SCRIPT_DIR/configs/dunst/dunstrc" "$HOME/.config/dunst/dunstrc"
 
 # --- xdg-desktop-portal config (prevents waybar SEGV with greetd) ---
 PORTALS_DIR="$HOME/.config/xdg-desktop-portal"
@@ -185,7 +200,7 @@ else
 fi
 
 # --- Hermes skills (if Hermes is installed) ---
-HERMES_SKILLS_DIR="$HOME/.hermes/skills"
+HERMES_SKILLS_DIR="${HERMES_SKILLS_DIR:-$HOME/.hermes/skills}"  # override for profile setups (~/.hermes/profiles/<name>/skills)
 if [ -d "$HOME/.hermes" ] && [ -d "$SCRIPT_DIR/skills" ]; then
   for skill_dir in "$SCRIPT_DIR/skills"/*/; do
     skill_name=$(basename "$skill_dir")
@@ -206,14 +221,19 @@ echo "  sway config:      ~/.config/sway/config"
 echo "  kitty config:     ~/.config/kitty/kitty.conf"
 echo "  waybar config:    ~/.config/waybar/config.jsonc"
 echo "  waybar style:     ~/.config/waybar/style.css"
+echo "  rofi config:      ~/.config/rofi/config.rasi"
+echo "  dunst config:     ~/.config/dunst/dunstrc"
 echo "  portal config:    ~/.config/xdg-desktop-portal/portals.conf"
 echo "  swaylock config:  ~/.config/swaylock/config"
-echo "  greetd template:  configs/greetd/config.toml (install to /etc/greetd/config.toml)"
+echo "  greetd template:  configs/greetd/config.toml (optional; lightdm needs no theme)"
 echo "  vim config:       ~/.vimrc"
 echo "  tmux config:      ~/.tmux.conf"
 echo "  wallpaper:        ~/wallpapers/vestige-dark.png"
 echo "  bash additions:   appended to ~/.bashrc"
-echo "  agent scripts:    ~/.config/sway/shi-toggle.sh, sway-window-switcher.sh"
+echo "  scripts:          ~/.config/sway/shi-toggle.sh (terminal dropdown), sway-window-switcher.sh"
+echo ""
+echo "  Display manager: lightdm (Parrot default) unlocks the keyring via PAM at"
+echo "  login — no popup required. greetd/tuigreet template is optional."
 echo ""
 echo "  Backups (only created when configs differ):"
 echo "    Standalone:  ~/.config/*/config.bak, ~/.config/kitty/kitty.conf.bak"
@@ -224,6 +244,7 @@ echo "  Next steps:"
 echo "    1. Log out and start a Sway session (or run 'sway' from TTY)"
 echo "    2. Launch tmux and press Prefix + I to install plugins"
 echo "    3. Reload your shell: source ~/.bashrc"
+echo "    4. Press \$mod+grave for the dropdown terminal (persistent tmux session 'shi')"
 echo ""
 echo "  Uninstall:"
 echo "    Remove the SHI marker block in ~/.bashrc (markers: # --- SHI BEGIN/END ---)"

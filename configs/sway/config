@@ -14,8 +14,14 @@ set $accent   #c9a227
 set $urgent   #c94427
 set $dim      #4a4a5e
 
+# Volume
+bindsym XF86AudioLowerVolume exec pactl set-sink-volume @DEFAULT_SINK@ -5%
+bindsym XF86AudioRaiseVolume exec pactl set-sink-volume @DEFAULT_SINK@ +5%
+bindsym XF86AudioMute exec pactl set-sink-mute @DEFAULT_SINK@ toggle
+
 # Terminal
 bindsym $mod+Return exec kitty
+bindsym $mod+t exec kitty
 bindsym $mod+q kill
 bindsym $mod+d exec --no-startup-id rofi -show drun -show-icons
 bindsym $mod+Tab exec --no-startup-id ~/.config/sway/sway-window-switcher.sh
@@ -26,15 +32,14 @@ bindsym $mod+Shift+e exec swaynag -t warning -m 'Exit sway?' -B 'Yes' 'swaymsg e
 # Lock — $mod+Escape (immediate, no grace)
 bindsym $mod+Escape exec --no-startup-id swaylock -f
 
-# Idle — lock after 5 min (10s grace), DPMS off after 10 min
-# exec_always restarts swayidle on config reload (kill old, start new)
-exec_always pkill swayidle 2>/dev/null; exec swayidle -w \
-  timeout 300 'swaylock -f --grace 10' \
-  timeout 600 'swaymsg "output * dpms off"' \
+# Idle — lock after 20 min, DPMS off after 40 min
+# Single exec_always block: restarts swayidle on config reload (kill old, start new)
+exec_always killall swayidle; swayidle -w \
+  timeout 1200 'swaylock -f' \
+  timeout 2400 'swaymsg "output * dpms off"' \
   resume 'swaymsg "output * dpms on"' \
-  before-sleep 'swaylock -f'
 
-# Focus (Vi-style)
+## Focus (Vi-style)
 bindsym $mod+h focus left
 bindsym $mod+j focus down
 bindsym $mod+k focus up
@@ -122,18 +127,20 @@ title_align center
 gaps inner 4
 gaps outer 0
 
-# Import Wayland vars into systemd user environment (required for
-# xdg-desktop-portal, waybar, and other systemd-managed services when
-# sway is launched from greetd/tuigreet).
-exec_always --no-startup-id systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK DISPLAY XDG_CURRENT_DESKTOP
+# Import session vars into BOTH the D-Bus activation environment and the
+# systemd user environment (--systemd updates both). D-Bus-activated GUI
+# helpers (gcr-prompter keyring unlocks, notification daemons) inherit the
+# BUS environment, not systemd's: importing only into systemd left them
+# with no DISPLAY and they died with "cannot open display", which kept the
+# login keyring locked and stalled Zed sign-in (diagnosed 2026-12-31).
+exec_always --no-startup-id dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE SWAYSOCK
 
-# Bar — sway manages waybar lifecycle (restarts on crash)
 bar {
     swaybar_command waybar
 }
 
-# Ensure Screenshots directory exists
-exec --no-startup-id mkdir -p ~/Screenshots
+# Ensure screenshot directory exists
+exec --no-startup-id mkdir -p ~/Pictures/Screenshots
 
 # Wallpaper (replaces feh)
 exec --no-startup-id swaybg -i ~/wallpapers/vestige-dark.png -m fill
@@ -141,32 +148,40 @@ exec --no-startup-id swaybg -i ~/wallpapers/vestige-dark.png -m fill
 # ydotold daemon (for ydotool input simulation)
 exec --no-startup-id ydotoold
 
+# Notifications — standalone daemon. Parrot's only installed provider is
+# KDE's plasmashell, which cannot register org.freedesktop.Notifications
+# outside a Plasma session; sway doesn't process /etc/xdg/autostart, so
+# nothing else starts a notifier (diagnosed 2026-12-31).
+exec --no-startup-id dunst
+
+# Polkit authentication agent for GUI elevation prompts — package installed
+# but not autostarted under sway.
+exec --no-startup-id /usr/lib/x86_64-linux-gnu/libexec/polkit-kde-authentication-agent-1
+
 # Kitty (primary terminal)
 exec --no-startup-id kitty &
 
 # Chromium with CDP
 exec --no-startup-id chromium --remote-debugging-port=9222 --no-first-run --no-default-browser-check &
 
-# Agent TUI — Quake dropdown ($mod+grave to toggle)
-exec --no-startup-id kitty \
-  --class shi-tui \
-  --title Shi \
-  -o confirm_os_window_close=0 \
-  -o background_opacity=0.92 \
-  -e hermes --tui -c -s sway-desktop,tmux
-
-for_window [app_id="shi-tui"] \
-  floating enable, \
-  move scratchpad, \
-  border pixel 2
-
+# Terminal dropdown ($mod+grave) — Quake-style kitty in the scratchpad,
+# running a persistent tmux session ("shi"). Hermes Desktop is the agent
+# interface; this is just a terminal. Toggle script: shi-toggle.sh.
 bindsym $mod+grave exec --no-startup-id ~/.config/sway/shi-toggle.sh
 
-# Screenshots (grim + slurp)
-bindsym Print exec --no-startup-id grim ~/Screenshots/shot-$(date +%Y%m%d-%H%M%S).png
-bindsym $mod+Print exec --no-startup-id grim -g "$(slurp)" ~/Screenshots/shot-$(date +%Y%m%d-%H%M%S).png
+for_window [app_id="shi-dropdown"] \
+  floating enable, \
+  border pixel 2, \
+  move scratchpad
 
-# Opacity — sway handles this natively (no picom needed)
+# Screenshots (grim + slurp) → ~/Pictures/Screenshots
+bindsym Print exec --no-startup-id grim ~/Pictures/Screenshots/shot-$(date +%Y%m%d-%H%M%S).png
+bindsym $mod+Print exec --no-startup-id grim -g "$(slurp)" ~/Pictures/Screenshots/shot-$(date +%Y%m%d-%H%M%S).png
+
 # Focused kitty at 90%, unfocused at 80% opacity
 for_window [app_id="kitty"] opacity 0.9
-# Chromium stays at 100% (default)
+
+output HDMI-A-1 resolution 2560x1440 position 0 0
+output DP-2 resolution 1920x1080 position 640 1440
+workspace 3 output DP-2
+

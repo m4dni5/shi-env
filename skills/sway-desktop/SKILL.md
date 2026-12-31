@@ -174,9 +174,9 @@ kitten @ --to "unix:$SOCK" send-key --match id:1 Return
 ### Screenshots
 
 ```bash
-grim ~/Screenshots/shot.png                            # full screen
-grim -g "$(slurp)" ~/Screenshots/shot.png              # selection
-grim -o DP-1 ~/Screenshots/shot.png                    # specific output
+grim ~/Pictures/Screenshots/shot.png                            # full screen
+grim -g "$(slurp)" ~/Pictures/Screenshots/shot.png              # selection
+grim -o DP-1 ~/Pictures/Screenshots/shot.png                    # specific output
 ```
 
 ### Clipboard

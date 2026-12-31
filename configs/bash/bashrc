@@ -2,4 +2,20 @@
 export EDITOR=vim
 export VISUAL=$EDITOR
 set -o vi
+
+# Refresh SWAYSOCK to the live sway IPC socket (it goes stale after every
+# relogin; swaymsg then fails with "Unable to connect"). Run: sway-env
+sway-env() {
+  local f newest=""
+  for f in /run/user/$(id -u)/sway-ipc.*.sock; do
+    [ -S "$f" ] || continue
+    if [ -z "$newest" ] || [ "$f" -nt "$newest" ]; then newest="$f"; fi
+  done
+  if [ -z "$newest" ]; then
+    echo "sway-env: no sway IPC socket found — is sway running?" >&2
+    return 1
+  fi
+  export SWAYSOCK="$newest"
+  echo "SWAYSOCK=$SWAYSOCK"
+}
 # --- SHI END ---

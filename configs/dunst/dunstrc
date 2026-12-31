@@ -1,0 +1,22 @@
+# Dunst — matches sway "Shi" palette (set in ~/.config/sway/config)
+# bg #1a1a2e · fg #c8c8d4 · accent #c9a227 · urgent #c94427 · dim #4a4a5e
+
+[global]
+    font = pango:monospace 10
+    frame_width = 2
+    separator_color = "#4a4a5e"
+
+[urgency_low]
+    background = "#1a1a2e"
+    foreground = "#c8c8d4"
+    frame_color = "#4a4a5e"
+
+[urgency_normal]
+    background = "#1a1a2e"
+    foreground = "#c8c8d4"
+    frame_color = "#c9a227"
+
+[urgency_critical]
+    background = "#1a1a2e"
+    foreground = "#c8c8d4"
+    frame_color = "#c94427"

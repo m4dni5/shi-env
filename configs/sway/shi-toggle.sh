@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
-# Shi — Toggle the agent TUI (Sway version)
+# Shi — Toggle the terminal dropdown (Sway version)
 # Three-state toggle: show / hide / launch
 #
+# Quake-style dropdown TERMINAL: a floating kitty window running a persistent
+# tmux session ("shi"), parked in the scratchpad. Hermes Desktop is the agent
+# interface; this dropdown is just a terminal. Killing the window does not
+# kill the tmux session — the next toggle reattaches to it.
+#
 # Uses sway marks for window targeting — no temp files, no tree search.
-# The window is marked "shi-tui" on creation and targeted by [con_mark=shi-tui].
+# The window is marked "shi-dropdown" on creation and targeted by
+# [con_mark=shi-dropdown].
 
 set -euo pipefail
 
-MARK="shi-tui"
-APP_ID="shi-tui"
+MARK="shi-dropdown"
+APP_ID="shi-dropdown"
+TMUX_SESSION="shi"
 WIDTH=1400
 HEIGHT=800
 TOP_MARGIN=20
@@ -36,11 +43,12 @@ position_window() {
 # --- Main ---
 
 if ! is_marked; then
-  # Not running — launch it
-  kitty --class "$APP_ID" --title "Shi" \
+  # Not running — launch it. tmux -A reattaches to the persistent session
+  # if it already exists (window killed, session survived).
+  kitty --class "$APP_ID" --title "Shi Terminal" \
     -o confirm_os_window_close=0 \
     -o background_opacity=0.92 \
-    -e hermes --tui -c -s sway-desktop,tmux &
+    -e tmux new-session -A -s "$TMUX_SESSION" &
 
   # Wait for the window to appear, then mark it
   for _ in $(seq 1 30); do
@@ -52,12 +60,15 @@ if ! is_marked; then
           [ -n "$wid" ] && swaymsg "[con_id=$wid] mark --add $MARK" >/dev/null 2>&1
         done
     if is_marked; then
+      # for_window parked the new window in the scratchpad (hidden);
+      # show it before positioning, otherwise first launch is invisible
+      swaymsg "[con_mark=$MARK] scratchpad show" >/dev/null 2>&1
       position_window
       break
     fi
   done
 else
-  # Window exists — toggle
+  # Window exists — toggle (scratchpad show hides it if already visible)
   swaymsg "[con_mark=$MARK] scratchpad show" >/dev/null 2>&1
 #  position_window
 fi

@@ -13,7 +13,8 @@ A CLI-first, Vi-driven desktop environment for Debian, designed so both you and 
 - **Waybar** status bar — CSS-themed, same data as i3status (disk, memory, CPU, load, time)
 - **Chromium** with CDP — browser automation from the command line
 - **Tmux** integration — terminal multiplexing with shared Vi keys
-- **Agent TUI** — Quake-style dropdown (`$mod+grave`), preloaded with skills, relaunches if killed
+- **Terminal dropdown** — Quake-style kitty + persistent tmux session (`$mod+grave`)
+- **Dunst notifications** — Mountain Twilight theme, starts on login
 - **Everything CLI-controllable** — the agent doesn't need to fake mouse clicks
 
 ---
@@ -57,7 +58,7 @@ Every tool here has a command-line interface. Every keybinding follows Vi conven
 |-------|----------|--------------|
 | Compositor | `swaymsg` | `swaymsg` (no DISPLAY needed) |
 | Terminal | `kitten @` | Via Unix socket |
-| Agent TUI | `$mod+grave` | Quake dropdown, auto-relaunches |
+| Terminal dropdown | `$mod+grave` | Quake-style kitty, persistent tmux |
 | Browser | CDP (port 9222) | `browser_*` tools |
 | Screenshots | `grim` + `slurp` | `grim`, `slurp` for selection |
 | Clipboard | `wl-copy` / `wl-paste` | `wl-copy`, `wl-paste` |
@@ -85,7 +86,11 @@ sudo apt-get install -y \
   jq \
   xdg-desktop-portal-wlr \
   swaylock \
-  swayidle
+  swayidle \
+  dunst \
+  polkit-kde-agent-1 \
+  pulseaudio-utils \
+  dbus
 ```
 
 **Why these:**
@@ -99,11 +104,15 @@ sudo apt-get install -y \
 - **wtype** — lightweight keyboard injection on Wayland. Simpler than ydotool for keyboard-only tasks. No daemon needed.
 - **rofi** — application launcher. Works on Wayland (use `rofi-wayland` fork if available in your repos). Same config as the X11 version.
 - **chromium** — browser with CDP for agent automation. Runs identically on Wayland.
-- **jq** — JSON processor. Used by the Quake TUI toggle script and window switcher to parse sway's tree output.
+- **jq** — JSON processor. Used by the dropdown toggle script and window switcher to parse sway's tree output.
 - **vim-gtk3** — Vim with clipboard support. Detects Wayland automatically via `wl-clipboard`.
 - **xdg-desktop-portal-wlr** — Wayland portal backend for Sway/wlroots. Provides screenshot and screencast portals. Without it, `xdg-desktop-portal` falls back to GTK/KDE backends (which timeout in pure Sway) and waybar crashes with a segfault on startup. The install script also creates `~/.config/xdg-desktop-portal/portals.conf` to set the correct backend priority.
-- **swaylock** — screen locker for Wayland. Mountain Twilight theme in `configs/swaylock/config`. `$mod+Escape` to lock immediately; auto-locks after 5 min idle with 10s grace period.
-- **swayidle** — idle daemon for Sway. Triggers auto-lock after 5 min and DPMS off after 10 min. Configured inline in sway config.
+- **swaylock** — screen locker for Wayland. Mountain Twilight theme in `configs/swaylock/config`. `$mod+Escape` to lock immediately; auto-locks after 20 min idle.
+- **swayidle** — idle daemon for Sway. Locks after 20 min, DPMS off after 40 min. Configured inline in sway config (single `exec_always` block so reloads restart it cleanly).
+- **dunst** — notification daemon. On KDE-oriented distros (Parrot) the only installed provider is plasmashell, which cannot register `org.freedesktop.Notifications` outside a Plasma session; without a standalone daemon, notifications hang in D-Bus activation. Shi palette in `configs/dunst/dunstrc`.
+- **polkit-kde-agent-1** — GUI elevation prompts. The package is installed but nothing starts it under sway (sway ignores `/etc/xdg/autostart`); the sway config starts it explicitly.
+- **pulseaudio-utils** — provides `pactl` for the volume key bindings.
+- **dbus** — provides `dbus-update-activation-environment`, which the sway config uses to import display variables into the D-Bus activation environment. D-Bus-activated GUI helpers (keyring prompter, notification services) inherit the bus environment, not systemd's — importing only into systemd leaves them with no DISPLAY.
 
 ### Starting Sway
 
@@ -119,8 +128,10 @@ if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
     exec sway
 fi
 
-# Option 3: Display manager (greetd, SDDM, etc.)
-# Configure for sway session — see your DM's docs
+# Option 3: Display manager (lightdm on Parrot, greetd, SDDM, etc.)
+# Configure for sway session — see your DM's docs. lightdm's PAM stack
+# unlocks the login keyring at login (pam_gnome_keyring), so no keyring
+# popup is needed.
 ```
 
 ### Login Screen (greetd + tuigreet)
@@ -140,7 +151,7 @@ action=#c8c8d4     (silver status bar)
 button=#c9a227     (amber gold pill buttons — REVERSED)
 ```
 
-The config lives at `/etc/greetd/config.toml`. A template is at `configs/greetd/config.toml` in this repo. The install script checks if the theme matches and warns if it doesn't.
+The config lives at `/etc/greetd/config.toml`. A template is at `configs/greetd/config.toml` in this repo. The install script checks if the theme matches and warns if it doesn't. On Parrot OS the default display manager is **lightdm**, not greetd — the greetd theme is optional there; lightdm unlocks the login keyring via PAM at login.
 
 ### Install the Configs
 
@@ -160,11 +171,11 @@ The install script handles everything:
 
 **⚠️ Back up your existing configs first** if you have customizations you want to keep. The script creates `.bak` copies, but a manual backup is safer.
 
-### Agent Integration (Hermes)
+### Terminal Dropdown
 
-If you're running Hermes Agent, Shi gives you a Quake-style TUI dropdown (`$mod+grave`) — a floating kitty window running `hermes --tui -c -s sway-desktop,tmux` (class `shi-tui`). Starts on login, parked in the scratchpad. Press `$mod+grave` to summon, same key to dismiss. If the window was killed, the toggle script relaunches it automatically. The `-c` flag continues your last session, so the conversation persists. Skills `sway-desktop` and `tmux` are preloaded so the agent knows how to drive the desktop.
+`$mod+grave` toggles a Quake-style dropdown **terminal**: a floating kitty window (class `shi-dropdown`) parked in the scratchpad, running a **persistent tmux session** named `shi` (`tmux new-session -A -s shi`). Kill the window and the tmux session survives; press `$mod+grave` and the toggle script relaunches kitty and reattaches. The script (`configs/sway/shi-toggle.sh`) uses sway marks and `jq` — no temp files.
 
-Wire up browser control:
+Hermes Agent itself runs in **Hermes Desktop**, not in the dropdown. To let the agent drive this desktop, install the skills below and wire up browser control:
 
 ```bash
 hermes config set browser.cdp_url "http://localhost:9222"
@@ -202,7 +213,7 @@ Change these five values and the entire desktop rethemes — sway bar, rofi, way
 
 **Transparency:** Sway handles compositing natively — no picom needed. Focused kitty at 90% opacity via `for_window` rule. Kitty's `background_opacity` works natively on Wayland.
 
-**Autostart:** swaybg (wallpaper), kitty (terminal), Chromium (browser with CDP), ydotoold (input daemon) all launch automatically on login.
+**Autostart:** swaybg (wallpaper), kitty, Chromium (CDP), ydotoold, dunst (notifications), and the polkit authentication agent all launch on login. The config also runs `dbus-update-activation-environment --systemd` to import display variables into **both** the D-Bus activation environment and the systemd user environment — D-Bus-activated GUI helpers (keyring prompter, notification services) inherit the bus environment, so a systemd-only import leaves them with no DISPLAY.
 
 ### Kitty — Terminal
 
@@ -303,7 +314,7 @@ set -o vi
 | `$mod+d` | rofi app launcher |
 | `$mod+Tab` | Sway window switcher (rofi dmenu) |
 | `$mod+Shift+d` | rofi command runner |
-| `$mod+grave` | Agent TUI toggle |
+| `$mod+grave` | Terminal dropdown (persistent tmux) |
 | `$mod+h/j/k/l` | Focus left/down/up/right |
 | `$mod+Shift+h/j/k/l` | Move window |
 | `$mod+1-0` | Switch workspace |
@@ -321,8 +332,8 @@ set -o vi
 | `$mod+r` | Enter resize mode |
 | `$mod+Shift+r` | Reload config |
 | `$mod+Shift+e` | Exit sway |
-| `Print` | Screenshot |
-| `$mod+Print` | Screenshot selection |
+| `Print` | Screenshot → `~/Pictures/Screenshots` |
+| `$mod+Print` | Screenshot selection → `~/Pictures/Screenshots` |
 
 ### Resize Mode (Sway, `$mod+r` to enter)
 
@@ -427,6 +438,8 @@ Grim needs a Wayland session. If running from SSH or a non-sway terminal, set:
 export SWAYSOCK=/run/user/$(id -u)/sway-ipc.$(id -u).$(pgrep -x sway).sock
 ```
 
+Or simply run `sway-env` (helper in the Shi bash block) — it picks the newest socket automatically.
+
 ---
 
 ## Skills
@@ -454,6 +467,9 @@ cp -r skills/tmux ~/.hermes/skills/
 
 # Or use the install script (does this automatically)
 ./install.sh
+
+# Multi-profile Hermes setups: point the installer at a profile's skills dir
+HERMES_SKILLS_DIR=~/.hermes/profiles/<profile>/skills ./install.sh
 ```
 
 ---
@@ -463,7 +479,7 @@ cp -r skills/tmux ~/.hermes/skills/
 Not included in the core install, but worth adding. These all follow the CLI-first, Vi-key philosophy:
 
 ```bash
-sudo apt-get install -y fzf ripgrep fd-find dunst ranger htop
+sudo apt-get install -y fzf ripgrep fd-find ranger htop
 ```
 
 | Tool | What it does | Why it fits |
@@ -471,33 +487,24 @@ sudo apt-get install -y fzf ripgrep fd-find dunst ranger htop
 | **fzf** | Fuzzy finder for files, commands, history | The single biggest CLI productivity multiplier. `Ctrl+r` for history, `Ctrl+t` for files. Agent can use it for interactive discovery. |
 | **ripgrep** (`rg`) | Fast grep replacement | 10-100x faster than grep on large codebases. Agent's `search_files` tool uses it internally. |
 | **fd** | Fast `find` replacement | Cleaner syntax than `find`, respects `.gitignore`. Agent's file discovery benefits from it. |
-| **dunst** | Notification daemon | Sway has `mako` as a native alternative, but dunst works too. Without a notification daemon, system alerts are silently dropped. CLI-configurable via `dunstctl`. |
 | **ranger** | Terminal file manager with Vi keys | Better than `ls`/`cd`/`cat` for browsing the filesystem. Image previews with kitty's icat protocol. |
 | **htop** | Process monitor | Interactive `top` replacement with Vi-style navigation and tree view. |
 
-### Notifications (mako or dunst)
+### Notifications (dunst)
 
-Sway ships with `mako` as the recommended notification daemon. Install and add to sway config:
+A notification daemon is **required**, not optional: without one, `org.freedesktop.Notifications` has no owner and notification requests hang in D-Bus activation. On KDE-oriented distros (Parrot) the only installed provider is plasmashell, which cannot register the name outside a Plasma session (`org.kde.plasma.waitforname: WaitForName` timeout in the journal).
 
-```bash
-sudo apt-get install mako-notifier
-```
-
-```
-exec --no-startup-id mako &
-```
-
-Or use dunst (works on Wayland too):
+Shi uses **dunst** — available in Debian/Parrot repos, unlike mako or swaync. The sway config starts it on login and `configs/dunst/dunstrc` themes it with the Mountain Twilight palette. To apply config changes:
 
 ```bash
-sudo apt-get install dunst
-exec --no-startup-id dunst &
+pkill -x dunst; dunst &
 ```
 
 Test with:
 
 ```bash
 notify-send "Shi" "Desktop notifications working"
+# or: dunstify -u critical "Shi" "critical urgency — red frame"
 ```
 
 ---
